@@ -72,17 +72,6 @@ def save_price_history():
     
     connection.commit()
     connection.close()
-def verify():
-    connection = sqlite3.connect('books_price_tracker.db')
-    res = connection.execute("""
-                    SELECT COUNT(*) FROM products
-                       """)
-    print("Result of products count :",res.fetchone()[0])
-    resu = connection.execute("""
-                       SELECT COUNT(*) FROM price_history
-                       """)
-    print("Price history record :",resu.fetchone()[0])
-    connection.close() 
 # Temp testing code
 
 def check_invalid_data():
@@ -251,8 +240,179 @@ def compare_products_data():
         print("products are matched ")
     else:
         print("products data not matched")
+        
     connection.close()  
+        
+        
+def foreign_key_integrity_check():
+    connection = sqlite3.connect('books_price_tracker.db')
+    connection.execute("PRAGMA foreign_keys = ON")
+    result = connection.execute("""
+                       PRAGMA foreign_key_check
+                       """).fetchall()
+    if not result:
+        print("Foreign key integrity verified")
+    else:
+        print("Foreign key integrity not verified",result)
+
+
+    count_in_priceHistory = connection.execute("""
+                    SELECT  COUNT(*) FROM price_history;
+                    """).fetchone()[0]
+    Distinct_count_in_priceHistory = connection.execute("""
+                    SELECT COUNT(DISTINCT product_id) FROM price_history;
+                       """).fetchone()[0]
+    if count_in_priceHistory :
+        print("Counts exists in price history table",count_in_priceHistory)
+    else:
+        print("Counts doesn't exists in price history table")
+    if Distinct_count_in_priceHistory:
+        print("Distinct_count_in_priceHistory exists",Distinct_count_in_priceHistory)
+    else:
+        print("Distinct_count_in_priceHistory not exists")
                                                 
+    connection.close()
+    
+def inspect_priceHistory():
+    connection = sqlite3.connect("books_price_tracker.db")
+    result = connection.execute("""
+                        SELECT sql
+                        FROM sqlite_master
+                        WHERE type = 'table'
+                        AND name = 'price_history'
+                        """).fetchone()
+    print(result[0] if result else "Table not found")
+    connection.close()
+
+def price_history_new():
+    connection = sqlite3.connect('books_price_tracker.db')
+    result = connection.execute("""
+                       SELECT sql
+                       FROM sqlite_master
+                       WHERE type = 'table'
+                       AND name = 'price_history_new'
+                    """).fetchone()
+    print(result[0] if result else "Table not found" )
+    
+# migrating the old price history to new one 
+def migrate_price_history():
+    connection = sqlite3.connect('books_price_tracker.db')
+    connection.execute("""
+                       INSERT INTO price_history_new( 
+                       id,
+                       product_id,
+                       price,
+                       recorded_at
+                       )
+                       SELECT
+                       id,
+                       product_id,
+                       price,
+                       recorded_at
+                       FROM price_history
+                       """)
+    connection.commit()
+    
+def check_new_price_history():
+    connection = sqlite3.connect("books_price_tracker.db")
+    newentry =connection.execute("""
+                       SELECT COUNT(*) FROM price_history_new
+                       """)
+    print("History Verify ", newentry.fetchone())
+    
+    # comparing the new and old tables of price history
+     
+def compare_price_history():
+    connection =sqlite3.connect('books_price_tracker.db')
+    result = connection.execute("""
+                       SELECT COUNT(*)
+                       FROM price_history old
+                       JOIN price_history_new new
+                       ON old.id =  new.id
+                       WHERE 
+                            old.product_id != new.product_id
+                            OR old.price != new.price
+                            OR old.recorded_at != new.recorded_at
+                       """).fetchone()[0]
+    if result == 0:
+        print('Data matched')
+    else:
+        print('Data not matched',result)
+    connection.close()
+    
+def verify_new_foreign_key():
+    connection = sqlite3.connect('books_price_tracker.db')
+    result = connection.execute("""
+                       PRAGMA foreign_key_list(price_history_new)
+                       """).fetchall()
+    for row in result: 
+        print(row)
+    connection.close()
+    
+def migration():
+        connection = None
+        try:
+            connection = sqlite3.connect('books_price_tracker.db')
+            connection.execute('PRAGMA foreign_keys = OFF')
+            connection.execute("""
+                                BEGIN TRANSACTION
+                                """)
+            print("Transaction started")
+            connection.execute("""
+                               DROP TABLE price_history
+                               """)
+            connection.execute("""
+                               DROP TABLE products
+                               """)
+            connection.execute("""
+                               ALTER TABLE products_new RENAME TO products
+                               """)
+            connection.execute("""
+                               ALTER TABLE price_history_new RENAME TO price_history
+                               """)
+            
+            connection.commit()
+            print("Transaction sucess")
+            connection.execute("PRAGMA foreign_keys = ON")
+            result_foreign_keys = connection.execute("PRAGMA foreign_key_check").fetchall()
+            print("Fetched result of foreign keys :",result_foreign_keys)
+        except Exception as error:
+            if connection is not None:
+                connection.rollback()
+                print("Migration failed",error)
+        finally:
+            if connection is not None:
+                connection.close() 
+def migration_verify_books_table():
+    connection = sqlite3.connect('books_price_tracker.db')
+    result = connection.execute("""
+                       SELECT sql
+                       FROM sqlite_master
+                       WHERE type = 'table'
+                       AND name = 'products'
+                       """).fetchone()
+    print("Migration verify result = " , result)
+    connection.close()
+    
+def migration_verify_price_history():
+    connection = sqlite3.connect("books_price_tracker.db")
+    connection.execute("PRAGMA foreign_key_list(price_history)")
+    result = connection.execute("""
+                       SELECT sql 
+                       FROM sqlite_master 
+                       WHERE type = 'table'
+                       AND name = 'price_history'
+                       """).fetchall()
+    print("Verification of price history : ",result)
+    check_products_data = connection.execute("""
+                                    SELECT  COUNT(*) FROM products
+                                    """).fetchone()
+    check_products_in_pricehistoy = connection.execute("""
+                                                       SELECT COUNT(*) FROM price_history
+                                                       """).fetchone()
+    print("Count result of price history table: ",check_products_in_pricehistoy )
+    print("Count result of products table : ",check_products_data )
+    connection.close()
 if __name__=="__main__":
-    compare_products_data()
+    migration_verify_price_history()
      
